@@ -5,8 +5,8 @@ use embedded_graphics::{
     Drawable,
     mono_font::MonoTextStyle,
     pixelcolor::Rgb565,
-    prelude::{DrawTarget, Point, Primitive, RgbColor},
-    primitives::{Circle, PrimitiveStyle},
+    prelude::{DrawTarget, Point, Primitive, RgbColor, WebColors},
+    primitives::{Circle, Line, PrimitiveStyle},
     text::Text,
 };
 use profont::PROFONT_18_POINT;
@@ -30,6 +30,30 @@ pub async fn task(mut display: Display) -> ! {
     //     Timer::after_millis(500).await;
     // }
 
+    let mut x = -1;
+
+    loop {
+        if x > 320 {
+            break;
+        }
+
+        draw_line(&mut display, Point::new(x, 0), Point::new(x, 240));
+        
+        x +=40;
+    }
+
+    let mut y = 0;
+
+    loop {
+        if y > 240 {
+            break;
+        }
+
+        draw_line(&mut display, Point::new(0, y), Point::new(320, y));
+        
+        y += 40;
+    }
+
     loop {
         let point = TOUCH_POINTS.receive().await;
         draw_point(&mut display, point);
@@ -47,6 +71,16 @@ pub async fn task(mut display: Display) -> ! {
 
 //     Ok(())
 // }
+
+fn draw_line<D>(display: &mut D, from: Point, to: Point)
+where
+    D: DrawTarget<Color = Rgb565>, {
+
+    Line::new(from, to)
+        .into_styled(PrimitiveStyle::with_stroke(Rgb565::CSS_LIGHT_BLUE, 2))
+        .draw(display)
+        .ok();
+}
 
 pub fn draw_point<D>(display: &mut D, center: DisplayPoint)
 where
