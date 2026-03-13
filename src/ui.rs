@@ -1,7 +1,14 @@
 use defmt::warn;
 use embassy_executor::task;
 use embassy_time::Timer;
-use embedded_graphics::{Drawable, mono_font::{MonoTextStyle, iso_8859_13::FONT_10X20}, pixelcolor::Rgb565, prelude::{DrawTarget, Point, RgbColor}, text::Text};
+use embedded_graphics::{
+    Drawable,
+    mono_font::MonoTextStyle,
+    pixelcolor::Rgb565,
+    prelude::{DrawTarget, Point, RgbColor},
+    text::Text,
+};
+use profont::PROFONT_18_POINT;
 
 use crate::Display;
 
@@ -23,7 +30,7 @@ fn draw_temp<D>(display: &mut D, temp: f32) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let style = MonoTextStyle::new(&FONT_10X20, Rgb565::BLUE);
+    let style = MonoTextStyle::new(&PROFONT_18_POINT, Rgb565::BLUE);
     let text = format!("Temp: {temp:.1}");
 
     Text::new(&text, Point::new(10, 40), style).draw(display)?;

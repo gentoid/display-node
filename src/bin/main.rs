@@ -11,15 +11,14 @@ use core::cell::RefCell;
 
 use defmt::info;
 use display_interface_spi::SPIInterface;
-use display_node::ui;
-use embassy_embedded_hal::shared_bus::blocking::spi::SpiDevice;
+use display_node::{CriticalMutex, touch, ui};
+use embassy_embedded_hal::shared_bus::blocking;
 use embassy_executor::Spawner;
 use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex};
 use embassy_time::{Duration, Timer};
-use esp_hal::Blocking;
+use esp_hal::Async;
 use esp_hal::delay::Delay;
-use esp_hal::gpio::{Level, Output, OutputConfig};
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
 use esp_hal::spi::master::Config;
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
@@ -29,9 +28,6 @@ use static_cell::StaticCell;
 use {esp_backtrace as _, esp_println as _};
 
 extern crate alloc;
-
-pub type CriticalMutex<T> = Mutex<CriticalSectionRawMutex, RefCell<T>>;
-pub type NoopMutex<T> = Mutex<NoopRawMutex, RefCell<T>>;
 
 // This creates a default app-descriptor required by the esp-idf bootloader.
 // For more information see: <https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/app_image_format.html#application-description>
@@ -70,40 +66,28 @@ async fn main(spawner: Spawner) -> ! {
     let mosi = peripherals.GPIO2;
 
     let dc = Output::new(peripherals.GPIO3, Level::Low, OutputConfig::default());
-    let rst = Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default());
-    let cs = Output::new(peripherals.GPIO4, Level::High, OutputConfig::default());
+    let rst = Output::new(peripherals.GPIO5, Level::High, OutputConfig::default());
+    let display_cs = Output::new(peripherals.GPIO4, Level::High, OutputConfig::default());
 
-    // let mut spi = {
-    //     let spi = Spi::new(peripherals.SPI2, Config::default())
-    //         .unwrap()
-    //         .with_miso(miso)
-    //         .with_mosi(mosi)
-    //         .with_sck(sclk);
-    //     static SPI_BUS: StaticCell<Spi<'static, Blocking>> = StaticCell::new();
-    //     SPI_BUS.init(spi)
-    // };
+    let touch_cs = Output::new(peripherals.GPIO6, Level::High, OutputConfig::default());
+    let touch_irq = Input::new(peripherals.GPIO7, InputConfig::default().with_pull(esp_hal::gpio::Pull::Up));
 
-    let mut spi = Spi::new(peripherals.SPI2, Config::default())
-            .unwrap()
-            .with_miso(miso)
-            .with_mosi(mosi)
-            .with_sck(sclk);
+    let spi = Spi::new(peripherals.SPI2, Config::default().with_frequency(Rate::from_mhz(1)))
+        .unwrap()
+        .with_miso(miso)
+        .with_mosi(mosi)
+        .with_sck(sclk)
+        .into_async();
 
-    let config = Config::default().with_frequency(Rate::from_mhz(40));
-
-    spi.apply_config(&config).unwrap();
-
-    // let spi: CriticalMutex<Spi<_>> = Mutex::new(RefCell::new(spi));
-
-    let spi = {
+    let spi: &'static mut _ = {
         let spi: CriticalMutex<Spi<_>> = Mutex::new(RefCell::new(spi));
-        static SPI_MUTEX: StaticCell<CriticalMutex<Spi<'_, Blocking>>> = StaticCell::new();
+        static SPI_MUTEX: StaticCell<CriticalMutex<Spi<'_, Async>>> = StaticCell::new();
         SPI_MUTEX.init(spi)
     };
 
-    let spi_dev = SpiDevice::new(spi, cs);
+    let display_spi_dev = blocking::spi::SpiDevice::new(spi, display_cs);
 
-    let di = SPIInterface::new(spi_dev, dc);
+    let di = SPIInterface::new(display_spi_dev, dc);
 
     let display = Ili9341::new(
         di,
@@ -114,10 +98,15 @@ async fn main(spawner: Spawner) -> ! {
     )
     .unwrap();
 
+    let touch_spi_dev = blocking::spi::SpiDevice::new(spi, touch_cs);
+
+    let touch_panel = touch::XPT2046::new(touch_spi_dev);
+
     info!("Hello world!");
     Timer::after(Duration::from_secs(1)).await;
 
     spawner.must_spawn(ui::task(display));
+    spawner.must_spawn(touch::task(touch_irq, touch_panel));
 
     loop {
         // display.clear_screen(34556).unwrap();
