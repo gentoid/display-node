@@ -1,88 +1,72 @@
-use defmt::warn;
 use embassy_executor::task;
-use embassy_time::Timer;
 use embedded_graphics::{
     Drawable,
-    mono_font::MonoTextStyle,
     pixelcolor::Rgb565,
-    prelude::{DrawTarget, Point, Primitive, RgbColor, WebColors},
+    prelude::{DrawTarget, Point, Primitive, WebColors},
     primitives::{Circle, Line, PrimitiveStyle},
-    text::Text,
 };
-use profont::PROFONT_18_POINT;
+use u8g2_fonts::{
+    FontRenderer,
+    types::{FontColor, HorizontalAlignment, VerticalPosition},
+};
 
 use crate::{
     Display,
     touch::{DisplayPoint, TOUCH_POINTS},
 };
 
+const TEMP: f32 = 21.543;
+const HUM: f32 = 48.732;
+const PRESS: f32 = 1014.321;
+
 #[task]
 pub async fn task(mut display: Display) -> ! {
     display.clear_screen(0).unwrap();
-    // let mut temp = 0.0;
 
-    // loop {
-    //     display.clear_screen(34556).unwrap();
-    //     if let Err(_err) = draw_temp(&mut display, temp) {
-    //         warn!("Error while drawing temp");
-    //     };
-    //     temp += 1.1;
-    //     Timer::after_millis(500).await;
-    // }
-
-    let mut x = -1;
-
-    loop {
-        if x > 320 {
-            break;
-        }
-
-        draw_line(&mut display, Point::new(x, 0), Point::new(x, 240));
-        
-        x +=40;
-    }
-
-    let mut y = 0;
-
-    loop {
-        if y > 240 {
-            break;
-        }
-
-        draw_line(&mut display, Point::new(0, y), Point::new(320, y));
-        
-        y += 40;
-    }
+    let x_mid = (display.width() / 2) as i32;
+    draw_text(&mut display, &format!("{:.1} °C", TEMP), x_mid, 40).unwrap();
+    draw_text(&mut display, &format!("{:.1} %", HUM), x_mid, 120).unwrap();
+    draw_text(&mut display, &format!("{:.0} hPa", PRESS), x_mid, 200).unwrap();
 
     loop {
         let point = TOUCH_POINTS.receive().await;
         draw_point(&mut display, point);
+        // Timer::after_secs(10).await;
     }
 }
 
-// fn draw_temp<D>(display: &mut D, temp: f32) -> Result<(), D::Error>
-// where
-//     D: DrawTarget<Color = Rgb565>,
-// {
-//     let style = MonoTextStyle::new(&PROFONT_18_POINT, Rgb565::BLUE);
-//     let text = format!("Temp: {temp:.1}");
+fn draw_text<D>(display: &mut D, text: &str, right: i32, y: i32) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let font = FontRenderer::new::<u8g2_fonts::fonts::u8g2_font_logisoso58_tf>();
 
-//     Text::new(&text, Point::new(10, 40), style).draw(display)?;
+    font.render_aligned(
+        text,
+        Point::new(right, y + 8),
+        VerticalPosition::Center,
+        HorizontalAlignment::Center,
+        FontColor::Transparent(Rgb565::CSS_GHOST_WHITE),
+        display,
+    )
+    .ok();
 
-//     Ok(())
-// }
+    Ok(())
+}
 
+#[allow(unused)]
 fn draw_line<D>(display: &mut D, from: Point, to: Point)
 where
-    D: DrawTarget<Color = Rgb565>, {
-
+    D: DrawTarget<Color = Rgb565>,
+{
     Line::new(from, to)
-        .into_styled(PrimitiveStyle::with_stroke(Rgb565::CSS_LIGHT_BLUE, 2))
+        .into_styled(PrimitiveStyle::with_stroke(Rgb565::CSS_LIGHT_GRAY, 2))
         .draw(display)
         .ok();
 }
 
-pub fn draw_point<D>(display: &mut D, center: DisplayPoint)
+#[allow(unused)]
+fn draw_point<D>(display: &mut D, center: DisplayPoint)
 where
     D: DrawTarget<Color = Rgb565>,
 {
