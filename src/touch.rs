@@ -1,11 +1,13 @@
-use defmt::info;
-use embassy_sync::{blocking_mutex::raw::{CriticalSectionRawMutex}, channel::Channel};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::Timer;
 use embedded_graphics::prelude::Point;
 use embedded_hal::spi::SpiDevice;
 use esp_hal::gpio::Input;
 
-pub(crate) static TOUCH_POINTS: Channel<CriticalSectionRawMutex, DisplayPoint, 8> =   Channel::new();
+pub(crate) static TOUCH_POINTS: Channel<CriticalSectionRawMutex, DisplayPoint, 8> = Channel::new();
+
+static TOUCH_MIN: u16 = 200;
+static TOUCH_MAX: u16 = 3800;
 
 struct TouchPoint {
     x: u16,
@@ -17,11 +19,11 @@ pub struct DisplayPoint {
     pub y: u16,
 }
 
-impl From<TouchPoint> for DisplayPoint {
-    fn from(point: TouchPoint) -> Self {
-        Self {
-            x: map(point.x, 200, 3800, 320),
-            y: map(point.y, 200, 3800, 240),
+impl TouchPoint {
+    fn to_display_point(&self, width: u16, height: u16) -> DisplayPoint {
+        DisplayPoint {
+            x: map(self.x, TOUCH_MIN, TOUCH_MAX, width),
+            y: map(self.y, TOUCH_MIN, TOUCH_MAX, height),
         }
     }
 }
@@ -37,14 +39,16 @@ impl From<DisplayPoint> for Point {
 
 pub struct XPT2046<SPI> {
     spi: SPI,
+    width: u16,
+    height: u16,
 }
 
 impl<SPI, E> XPT2046<SPI>
 where
     SPI: SpiDevice<u8, Error = E>,
 {
-    pub fn new(spi: SPI) -> Self {
-        Self { spi }
+    pub fn new(spi: SPI, width: u16, height: u16) -> Self {
+        Self { spi, width, height }
     }
 
     pub fn read(&mut self) -> Result<Option<DisplayPoint>, E> {
@@ -63,17 +67,18 @@ where
         };
 
         if !valid(point.x) || !valid(point.y) {
-            return Ok(None)
+            return Ok(None);
         }
 
-        Ok(Some(point.into()))
+        Ok(Some(point.to_display_point(self.width, self.height)))
     }
 
     fn read_value(&mut self, cmd: u8) -> Result<u16, E> {
         let mut buf = [cmd, 0, 0];
         self.spi.transfer_in_place(&mut buf)?;
-        info!("Bytes: {:b} {:b}", buf[1], buf[2]);
+
         let value = ((buf[1] as u16) << 8 | buf[2] as u16) >> 3;
+
         Ok(value)
     }
 }
@@ -98,11 +103,9 @@ pub async fn task(mut irq: Input<'static>, mut device: XPT2046<crate::SpiDevice>
         irq.wait_for_falling_edge().await;
 
         loop {
-            defmt::info!("Touch panel Loop");
-            Timer::after_millis(10).await;
+            Timer::after_millis(5).await;
 
             if let Ok(Some(point)) = device.read() {
-                defmt::info!("Touch {}, {}", point.x, point.y);
                 TOUCH_POINTS.send(point).await;
             }
 

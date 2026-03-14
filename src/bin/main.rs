@@ -70,14 +70,20 @@ async fn main(spawner: Spawner) -> ! {
     let display_cs = Output::new(peripherals.GPIO4, Level::High, OutputConfig::default());
 
     let touch_cs = Output::new(peripherals.GPIO6, Level::High, OutputConfig::default());
-    let touch_irq = Input::new(peripherals.GPIO7, InputConfig::default().with_pull(esp_hal::gpio::Pull::Up));
+    let touch_irq = Input::new(
+        peripherals.GPIO7,
+        InputConfig::default().with_pull(esp_hal::gpio::Pull::Up),
+    );
 
-    let spi = Spi::new(peripherals.SPI2, Config::default().with_frequency(Rate::from_mhz(1)))
-        .unwrap()
-        .with_miso(miso)
-        .with_mosi(mosi)
-        .with_sck(sclk)
-        .into_async();
+    let spi = Spi::new(
+        peripherals.SPI2,
+        Config::default().with_frequency(Rate::from_mhz(1)),
+    )
+    .unwrap()
+    .with_miso(miso)
+    .with_mosi(mosi)
+    .with_sck(sclk)
+    .into_async();
 
     let spi: &'static mut _ = {
         let spi: CriticalMutex<Spi<_>> = Mutex::new(RefCell::new(spi));
@@ -100,7 +106,11 @@ async fn main(spawner: Spawner) -> ! {
 
     let touch_spi_dev = blocking::spi::SpiDevice::new(spi, touch_cs);
 
-    let touch_panel = touch::XPT2046::new(touch_spi_dev);
+    let touch_panel = touch::XPT2046::new(
+        touch_spi_dev,
+        display.width() as u16,
+        display.height() as u16,
+    );
 
     info!("Hello world!");
     Timer::after(Duration::from_secs(1)).await;
